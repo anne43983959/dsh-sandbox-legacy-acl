@@ -1,0 +1,23 @@
+{
+  "name": "dsh-sandbox-legacy-acl-030",
+  "version": "0.2.4",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": {
+      "default": "./lib/index.js"
+    },
+    "./client": {
+      "default": "./lib/client.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "description": "Reverts the DSH 0.3.0 Windows ACL sandbox to 0.1.5 semantics and provides a sidebar graceful-shutdown action.",
+  "license": "UNLICENSED",
+  "dsh": {
+    "client": {
+      "platform": "web"
+    }
+  }
+}
