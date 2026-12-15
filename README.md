@@ -1,5 +1,7 @@
 # dsh-sandbox-legacy-acl-030
 
+> **当前版本 0.2.4｜030（0.3.0-rc.2）当前使用基线**：已在 030 运行环境实载（含侧栏关闭/退出 0；实测记录见下，环境记录为 2026-12-12 / Node 26.15.0）。未发现已知阻断性缺陷；已知边界：只把 ACL 行为回退为 015 策略（仅能力 SID 允许 ACE、Medium、无 Low 标签/无 Everyone 删除拒绝），不清理已写入磁盘的 ACE（需 icacls 手工处理），卸载/回滚见文末说明。
+
 把 DSH 0.3.0-alpha.1 的 Windows ACL 沙箱退回 0.1.5（015）策略：只写能力 SID 允许 ACE，令牌保持 Medium。
 独立于 rc5 home 里的 dsh-sandbox-legacy-acl 0.2.0，互不影响。
 
