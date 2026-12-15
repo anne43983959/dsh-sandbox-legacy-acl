@@ -1,9 +1,11 @@
 # dsh-sandbox-legacy-acl
 
+> **当前版本 0.2.0｜历史版本（0.1.7 / 0.2.0 回退线），030 不使用本副本**：030 使用独立插件 `dsh-sandbox-legacy-acl-030` 0.2.4。已知边界/未验证项沿用下文：§6 的清理命令未实测；换版后的实机验证尚未完成，首次上机需按 §5.3 核对并确认 `run_code` 正常；只影响新的授权，不负责清理已写入磁盘的 ACE。
+
 > DSH 宿主插件：让 **0.1.7 的 Windows ACL 沙箱回退到 0.1.5 的授权行为** —— 授权工作区时只写能力 SID 的允许 ACE，不再降级令牌完整性、不再写 world 删除拒绝。
 >
 > ⚠️ vendor = **0.1.7-rc.2 的包 + 两处补丁**，**不是** 0.1.5 的包 —— 0.1.5 没有 control fd 支持，
-> 换上去会让 `run_code` 的 worker 起不来（整条工具链瘫痪）。来龙去脉见 §7.0。
+> 换上去会让 `run_code` 的 worker 无法启动（整条工具链瘫痪）。来龙去脉见 §7.0。
 
 ---
 
@@ -137,12 +139,12 @@ DSH 在 Windows 上用「受限令牌 + ACL」实现沙箱。从 **0.1.7-alpha.1
 | `reason` | 人话原因（拒绝时写明差在哪几项） |
 | `preflight.problems` | 前置检查逐条结果（为空才算通过） |
 | `preflight.fields` | provider 形状探针（方法/Map/internals 是否存在） |
-| `override.runnerArgs` | 实际写进去的 runner 覆盖值 |
+| `override.runnerArgs` | 实际写入的 runner 覆盖值 |
 | `override.granted` | **实机证据**：每次真正用 legacy 路径授权时追加一条（workspace / temp + SID + `aceOnly: true`） |
 | `decisions` | 时间线（apply / installed / already-installed / refused / uninstalled + 每次授权） |
 
 `override.granted` 是刻意加的：「装上了但没生效」和「真的在走 legacy 路径」必须能从报告里区分开 ——
-跑一条命令后再看这个数组有没有新条目即可。
+执行一条命令后再看这个数组有没有新条目即可。
 
 ### 5.2 期望形态（只读核对）
 
@@ -158,7 +160,7 @@ icacls "<工作区根>"
 ### 5.3 实机验证清单（装完 + 重启后）
 
 1. 读 `$DSH_HOME/sandbox-legacy-acl/report.json` → `status` 应为 `installed`，`preflight.problems` 为空；
-2. 在该 home 里跑任意一条被沙箱包的 `pwsh` 命令（触发一次工作区授权）→ 报告 `override.granted` 应出现
+2. 在该 home 里执行任意一条被沙箱包的 `pwsh` 命令（触发一次工作区授权）→ 报告 `override.granted` 应出现
    `kind: "workspace"` 的条目（`aceOnly: true`）；
 3. `icacls <工作区根>` → 应有 Medium 标签、**无** Low 标签、**无** Everyone 拒绝 ACE；
 4. 资源管理器里试删一个工作区内文件 → 应该**能删**（不再是 0.1.7 的删不掉）；
@@ -166,9 +168,9 @@ icacls "<工作区根>"
 
 ---
 
-## 6. 已经写进去的残留**不会**自动撤销
+## 6. 已经写入的残留**不会**自动撤销
 
-本插件只阻止**新的**三件套写入。**在它生效之前 0.1.7 已经写上去的 Low 标签与 world 删除拒绝会留在原地**，
+本插件只阻止**新的**三件套写入。**在它生效之前 0.1.7 已经写入去的 Low 标签与 world 删除拒绝会留在原地**，
 而且标签会沿着新建文件继续继承。清理需要针对**每一个**被授权过的工作区根目录手工做。
 
 先看现状（只读）：
@@ -199,7 +201,7 @@ icacls "<工作区根>" /setintegritylevel Medium
 
 早先 vendor 放的是 **0.1.5-rc.3 整包**。那是个错误：0.1.7 的 `run_code` worker 是独立 Node 进程，
 靠 **fd 7（control channel）** 与主进程通信，而 0.1.5 的 `spawnSandboxedInherited` **不支持
-`controlFileDescriptor`**（0.1.5 整包命中 **0** 次）→ 受限 spawn 出来的 worker 拿不到合法 fd，
+`controlFileDescriptor`**（0.1.5 整包命中 **0** 次）→ 受限 spawn 出来的 worker 无法获取合法 fd，
 `node:net` 抛 `ERR_INVALID_FD_TYPE`，**整条工具链（read / write / pwsh 全走 `run_code`）瘫痪**。
 
 现在 vendor = **0.1.7-rc.2 的包 + 两处补丁 + import 改写**。逐行前后对照见
@@ -278,7 +280,7 @@ $env:LEGACY_ACL_REF_015 = "<…>/0.1.5-rc.3/…/dsh-sandbox-windows-acl"   # 0.1
 两条自检的纪律：
 
 - **绝不写真实 ACE**：覆盖实现的行为用「假 legacy 模块 + 真 `buildMaterialize`」验证（假 `AclWriteGrant`
-  记录每一次调用），所以跑多少遍都不动系统 ACL；真实 vendor 只在 install 阶段被 import（那一步只加载 koffi）。
+  记录每一次调用），所以执行多少遍都不动系统 ACL；真实 vendor 只在 install 阶段被 import（那一步只加载 koffi）。
 - **不污染实机报告**：宿主自检把 `DSH_HOME` 指到 `.smoke/.tmp/`（自检产物，可随时删）。
 
 ### 8.1 两条防线（换版后新增）
@@ -294,7 +296,7 @@ $env:LEGACY_ACL_REF_015 = "<…>/0.1.5-rc.3/…/dsh-sandbox-windows-acl"   # 0.1
 
 ## 9. 限制与未验证项
 
-> 🧪 **0.2.0-rc.2 兼容性（2026-10-01 代码核对，未在本机 0.2.0 实例实测）**：`@deepseek-ai/dsh-sandbox-windows-acl` 在 `0.2.0-rc.2` 与 `0.1.7-rc.2` **除新增随包技能 `diagnose-windows-sandbox-acl` 外逐字节相同**（`grantWrite` 三件套、`restrictTokenIntegrity`、`AclWriteGrant` 均未变），`dsh-sandbox-local` 的 `materializeAclGrant` 覆盖点仍在 ⇒ 本插件的两处补丁前提在 0.2.0 上依然成立。**注意**：`0.2.0-rc.2` 的 `profiles/web` 目前为空、未装任何插件；若要在该实例启用本插件，先按 §8 跑离线自检，再观察宿主日志中的 `sandbox-legacy-acl: installed`。
+> 🧪 **0.2.0-rc.2 兼容性（2026-10-01 代码核对，未在本机 0.2.0 实例实测）**：`@deepseek-ai/dsh-sandbox-windows-acl` 在 `0.2.0-rc.2` 与 `0.1.7-rc.2` **除新增随包技能 `diagnose-windows-sandbox-acl` 外逐字节相同**（`grantWrite` 三件套、`restrictTokenIntegrity`、`AclWriteGrant` 均未变），`dsh-sandbox-local` 的 `materializeAclGrant` 覆盖点仍在 ⇒ 本插件的两处补丁前提在 0.2.0 上依然成立。**注意**：`0.2.0-rc.2` 的 `profiles/web` 目前为空、未装任何插件；若要在该实例启用本插件，先按 §8 执行离线自检，再观察宿主日志中的 `sandbox-legacy-acl: installed`。
 
 - **未实机验证**：本插件是在离线状态下写成的（自检全绿），**没有**在真实 0.1.7 实例里装载过。
   首次上机请按 §5.3 逐条核对；
@@ -306,6 +308,6 @@ $env:LEGACY_ACL_REF_015 = "<…>/0.1.5-rc.3/…/dsh-sandbox-windows-acl"   # 0.1
 - 报告里的 `vendor.aclVersion` 读自 vendor 的 `package.json`，**不是**宿主版本；本插件不探测 DSH 版本；
 - **换版后的实机验证尚未做**：本轮的结论全部来自离线自检（90 + 78 断言全绿）+ 静态对照。
   首次上机请按 §5.3 逐条核对，**并且**额外确认 `run_code` 正常（即 read / write / pwsh 都能用）——
-  这正是上一轮翻车的地方；
+  这正是上一轮失败的地方；
 - `.d.ts` 未同步：vendor 的 `lib/types/*.d.ts` 仍是上游原文（含 `FILE_DELETE_CHILD` 常量、
   `lowLabelSidPtr` 等），运行时不加载它们，**以 `.js` 为准**。自检把 `.d.ts` 的这份漂移显式断言出来。
