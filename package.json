@@ -1,6 +1,6 @@
 {
   "name": "dsh-sandbox-legacy-acl-030",
-  "version": "0.2.4",
+  "version": "0.3.1",
   "private": true,
   "type": "module",
   "main": "lib/index.js",
@@ -19,5 +19,9 @@
     "client": {
       "platform": "web"
     }
+  },
+  "scripts": {
+    "test": "node --test tests/exit-coordinator.test.mjs && node --test tests/exit-client.test.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js && node --check lib/exit-coordinator.js && node --check lib/exit-host.js && node --check lib/process-table.js"
   }
 }

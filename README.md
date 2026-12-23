@@ -1,6 +1,6 @@
 # dsh-sandbox-legacy-acl-030
 
-> **当前版本 0.2.4｜030（0.3.0-rc.2）当前使用基线**：已在 030 运行环境实载（含侧栏关闭/退出 0；实测记录见下，环境记录为 2026-12-12 / Node 26.15.0）。未发现已知阻断性缺陷；已知边界：只把 ACL 行为回退为 015 策略（仅能力 SID 允许 ACE、Medium、无 Low 标签/无 Everyone 删除拒绝），不清理已写入磁盘的 ACE（需 icacls 手工处理），卸载/回滚见文末说明。
+> **当前版本 0.3.1｜隔离验证通过，待在用户确认的生产合并/重启后生效**：ACL 回退逻辑不变；优雅退出由单击直接关闭升级为版本化清单、显式确认、冻结、清理回读与失败保留。已在独立沙箱 DSH 实例真实加载并完成真 HTTP confirm→appExit(0)，未动生产实例。已知边界：只把 ACL 行为回退为 015 策略（仅能力 SID 允许 ACE、Medium、无 Low 标签/无 Everyone 删除拒绝），不清理已写入磁盘的 ACE；`revokeAclGrants` 内部失败仍不可从旧接口观察；卸载/回滚见文末说明。
 
 
 ## 同一仓库版本说明
@@ -53,24 +53,17 @@ vendor 里是自己的一份 0.3.0 `@deepseek-ai/dsh-sandbox-windows-acl`（含 
 report.json 记录：`apply -> installed -> ace-only workspace grant -> ace-only temp grant -> uninstalled`，preflight 9 项全过，ctor = LocalSandboxProvider。
 
 
-## 优雅退出（替代 dsh-sandbox-sweep 的「关闭DSH」）
+## 按需确认的优雅退出（0.3.1，替代 dsh-sandbox-sweep 的「关闭DSH」）
 
-插件 0.2.0 起自带一个优雅退出入口，不再需要迁移 sweep：
+侧栏底部「关闭DSH」不再每次弹出确认框：**只有存在需要终止/取消的运行中工作或需要回收的自有 CLI 时才确认；没有这些事项时直接执行优雅清理并正常退出。**
 
-- **UI**：侧栏底部（`sidebar.footer.action`）的「关闭DSH」按钮，样式对齐 `dsh-sandbox-sweep` 的关闭按钮（38px、14px/500、danger 红、电源图标）；**单击即关闭，无二级确认**，关闭中显示「正在关闭…」。
-- **HTTP**：`POST /api/sandbox-legacy-acl-030/close`，返回关闭报告。
-- **关闭流程**：fence → 停止各会话工作 → 逐个 `sessions.flush` → `provider.revokeAclGrants()`（撤销本插件建立的 temp 授权、删除私有 temp 目录；工作区 ACE 作为复用缓存保留）→ 2.5 秒后走宿主 dispose 链（loader/root/fiber/scope）→ `process.exit(0)`。与 `dsh-sandbox-sweep` 完全一致，退出码为 0，启动器不会把退出记为崩溃。
+1. `GET /api/sandbox-legacy-acl-030/exit` 读取状态；`POST /exit/prepare` 只读盘点，返回带 `snapshotVersion/snapshotId/digest/requiresConfirmation` 的清单（只含 DSH 会话、后台任务、插件自有 CLI 根及 OS 后代；不扫描、不报告、不终止桌面 Codex/Antigravity app）。
+2. `requiresConfirmation=false`：清单中仅有 `idle / action:none` 会话、无后台任务、无自有 CLI 树。前端自动用该快照三项凭据调用 `POST /exit/confirm`，**不显示确认弹窗**，直接进入优雅清理与宿主 `appExit(0)`。若确认前清单变化为仍有运行工作，服务端返回 `SNAPSHOT_STALE`，前端才显示新版本确认框让用户核对。
+3. `requiresConfirmation=true`（只看运行中/可操作会话、后台任务、自有 CLI 树；空闲会话本身不触发确认）：用户须显式勾选确认，前端才发送三项版本凭据。协调器冻结新 Advisor 工作并重核，清单变化则发布新版本再次确认。
+4. 清单一致才清理：取消/停止并回读工作清空、flush 会话、撤销临时授权、最终重核；全部成功才调用 `appExit(0)`。任一步失败或枚举不可用保留现场、保持冻结、返回报告且不关闭；取消/解除冻结无清理副作用。
+5. 自有进程只按已登记的 PID＋OS 创建时间＋父子链清点与回读，根退但后代残留仍算失败；桌面 app 不归退出流程管理，即使检出也不进入清单、不提示、不终止。旧 `/close` 路由不注册。
 
-实测（2026-12-12，0.3.0-alpha.1，Node 26.15.0）：
-
-```
-POST /api/sandbox-legacy-acl-030/close -> 200
-{"steps":[{"name":"fence"},{"name":"stop sessions"},{"name":"flush sessions"},{"name":"revoke temp grants","ok":true}],"errors":[]}
-stdout: [sandbox-legacy-acl-030] shutdown: loader.dispose ... | exit(0)
-进程在 SIGTERM 后退出；boot payload 里可见 dsh-sandbox-legacy-acl-030/client.js
-```
-
-注意：按钮在侧栏底部；若侧栏收起，先展开侧栏。
+验证基线：0.3.1 候选测试 12/12（含纯空闲清单自动确认直退、SNAPSHOT_STALE 新增运行工作转人工确认、真实独立实例 prepare/confirm/appExit(0) 与真实自管 CLI 进程树回收）；生产实例的运行验收由用户自行执行关闭功能。
 
 ## 回滚
 
