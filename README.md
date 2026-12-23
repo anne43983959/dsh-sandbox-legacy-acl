@@ -1,6 +1,6 @@
 # dsh-sandbox-legacy-acl-030
 
-> **当前版本 0.3.2｜隔离验证通过，待在用户确认的生产合并/重启后生效**：ACL 回退逻辑不变；优雅退出由单击直接关闭升级为版本化清单、显式确认、冻结、清理回读与失败保留。已在独立沙箱 DSH 实例真实加载并完成真 HTTP confirm→appExit(0)，未动生产实例。已知边界：只把 ACL 行为回退为 015 策略（仅能力 SID 允许 ACE、Medium、无 Low 标签/无 Everyone 删除拒绝），不清理已写入磁盘的 ACE；`revokeAclGrants` 内部失败仍不可从旧接口观察；卸载/回滚见文末说明。
+> **当前版本 0.3.3｜隔离验证通过，待在用户确认的生产合并/重启后生效**：ACL 回退逻辑不变；优雅退出由单击直接关闭升级为版本化清单、显式确认、冻结、清理回读与失败保留。已在独立沙箱 DSH 实例真实加载并完成真 HTTP confirm→appExit(0)，未动生产实例。已知边界：只把 ACL 行为回退为 015 策略（仅能力 SID 允许 ACE、Medium、无 Low 标签/无 Everyone 删除拒绝），不清理已写入磁盘的 ACE；`revokeAclGrants` 内部失败仍不可从旧接口观察；卸载/回滚见文末说明。
 
 
 ## 同一仓库版本说明
@@ -53,7 +53,7 @@ vendor 里是自己的一份 0.3.0 `@deepseek-ai/dsh-sandbox-windows-acl`（含 
 report.json 记录：`apply -> installed -> ace-only workspace grant -> ace-only temp grant -> uninstalled`，preflight 9 项全过，ctor = LocalSandboxProvider。
 
 
-## 按需确认的优雅退出（0.3.2，替代 dsh-sandbox-sweep 的「关闭DSH」）
+## 按需确认的优雅退出（0.3.3，替代 dsh-sandbox-sweep 的「关闭DSH」）
 
 侧栏底部「关闭DSH」不再每次弹出确认框：**只有存在需要终止/取消的运行中工作或需要回收的自有 CLI 时才确认；没有这些事项时直接执行优雅清理并正常退出。**
 
@@ -61,10 +61,10 @@ report.json 记录：`apply -> installed -> ace-only workspace grant -> ace-only
 2. `requiresConfirmation=false`：清单中仅有 `idle / action:none` 会话、无后台任务、无自有 CLI 树。前端自动用该快照三项凭据调用 `POST /exit/confirm`，**不显示确认弹窗**，直接进入优雅清理与宿主 `appExit(0)`。若确认前清单变化为仍有运行工作，服务端返回 `SNAPSHOT_STALE`，前端才显示新版本确认框让用户核对。
 3. `requiresConfirmation=true`（只看运行中/可操作会话、后台任务、自有 CLI 树；空闲会话本身不触发确认）：用户须显式勾选确认，前端才发送三项版本凭据。协调器冻结新 Advisor 工作并重核，清单变化则发布新版本再次确认。
 4. 清单一致才清理：取消/停止并回读工作清空、flush 会话、撤销临时授权、最终重核；全部成功才调用 `appExit(0)`。任一步失败或枚举不可用保留现场、保持冻结、返回报告且不关闭；取消/解除冻结无清理副作用。
-   - **退出看门狗（0.3.2）**：Windows 生产实测仅调用宿主 `appExit(0)` 可能只断连页面并设置 `process.exitCode=0`，残留监听器或其他引用句柄会阻止 Node 自然退出。现在仅在全部清理已成功且 `appExit(0)` 正常返回后，另由独立于插件作用域的 `unref` 原生定时器等待 5.5 秒；若进程仍存活，记录日志并执行 `process.exit(0)` 完成终止。若 `appExit` 调用抛错或清理失败则绝不强制退出；已在独立子进程模拟残留 listener 实测看门狗可正确退出码 0。
+   - **确定性终止（0.3.3）**：旧 0.2.4 在清理后最终显式 `process.exit(0)`，所以能干净退出；0.3.0–0.3.1 改成只调用合作式 `ctx.get("appExit")(0)`，官方 `shutdown()` 在 `dispose` 完成后会撤销强退定时器、仅设 `process.exitCode=0`，残留引用句柄会让 Node 只断开页面而不退出。0.3.3 移除补丁式看门狗，恢复旧版的结构性终止语义：只有在全部清理与回读已成功、响应已安排返回后，才无条件、幂等地调用 `process.exit(0)`；不依赖 `appExit`、dispose 或自然排空。失败/取消路径永不调度终止。真实子进程回归覆盖“清理成功但仍有 interval 句柄”的情况，确认以退出码 0 结束。
 5. 自有进程只按已登记的 PID＋OS 创建时间＋父子链清点与回读，根退但后代残留仍算失败；桌面 app 不归退出流程管理，即使检出也不进入清单、不提示、不终止。旧 `/close` 路由不注册。
 
-验证基线：0.3.2 生产源码测试 14/14（含纯空闲清单自动确认直退、SNAPSHOT_STALE 新增运行工作转人工确认、真实子进程模拟 appExit 残留句柄由看门狗强制退出码 0、失败不强制退出）；关闭功能由用户验收。
+验证基线：0.3.3 生产源码测试 14/14（含纯空闲清单自动确认直退、SNAPSHOT_STALE 新增运行工作转人工确认、真实子进程清理成功后即使有残留句柄仍确定性退出码 0、失败/取消路径不终止）；关闭功能由用户重启后验收。
 
 ## 回滚
 
